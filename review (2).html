@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LookersHub - مراجعة الترندات</title>
+<style>
+  :root{
+    --bg:#0b0b0f; --card:#15161c; --card2:#1c1e26; --line:#2a2c36;
+    --txt:#eceef5; --dim:#9aa0b0; --acc:#7c5cff; --ok:#22c55e; --no:#ef4444;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--txt);font:15px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Noto Kufi Arabic",Arial,sans-serif}
+  header{position:sticky;top:0;z-index:5;background:rgba(11,11,15,.92);backdrop-filter:blur(8px);border-bottom:1px solid var(--line);padding:14px 18px;display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+  h1{font-size:17px;margin:0;font-weight:700}
+  .pill{font-size:12px;color:var(--dim);border:1px solid var(--line);border-radius:999px;padding:3px 10px}
+  main{max-width:900px;margin:0 auto;padding:18px 14px 60px}
+  .row{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px}
+  .row.done{opacity:.45}
+  .top{display:flex;justify-content:space-between;gap:10px;align-items:flex-start;flex-wrap:wrap}
+  .title{font-weight:700;font-size:16px;line-height:1.4}
+  .meta{font-size:12px;color:var(--dim);margin-top:6px;display:flex;gap:10px;flex-wrap:wrap}
+  .meta a{color:var(--acc);text-decoration:none}
+  .sum{color:var(--dim);font-size:13px;margin:8px 0 0}
+  .lbl{font-size:12px;color:var(--dim);margin:12px 0 6px}
+  select,textarea{width:100%;background:var(--card2);color:var(--txt);border:1px solid var(--line);border-radius:10px;padding:10px;font:inherit;font-size:14px}
+  textarea{min-height:96px;resize:vertical;line-height:1.5}
+  .btns{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
+  button{border:0;border-radius:10px;padding:9px 16px;font:inherit;font-weight:600;cursor:pointer;font-size:14px}
+  button:disabled{opacity:.45;cursor:not-allowed}
+  .b-gen{background:#2b2f3d;color:var(--txt)}
+  .b-ok{background:var(--ok);color:#04220f}
+  .b-no{background:#2b1d20;color:#ff9a9a;border:1px solid #4a2a2f}
+  .note{font-size:12px;margin-top:8px;color:var(--dim);min-height:16px}
+  .err{color:#ff8a8a}
+  .ok{color:#7ee2a8}
+  .empty{text-align:center;color:var(--dim);padding:60px 0}
+  .bar{height:3px;background:var(--line);border-radius:3px;overflow:hidden;margin-top:14px}
+  .bar i{display:block;height:100%;background:var(--acc);width:0;transition:width .3s}
+  @media(max-width:560px){.title{font-size:15px}header{padding:12px}}
+</style>
+</head>
+<body>
+<header>
+  <h1>مراجعة ترندات LookersHub</h1>
+  <span class="pill" id="count">...</span>
+  <span class="pill" id="week"></span>
+</header>
+<main>
+  <div id="msg" class="note"></div>
+  <div id="list"></div>
+</main>
+
+<script>
+/* ===== config ===== */
+const SB_URL = "https://jkjpnugdgjqfwwtfhvcs.supabase.co";
+const SB_ANON = "sb_publishable_FpTBMa8X4t60dzXIjCuyZQ_iHlAmx6_";
+const GEN_URL = "https://jkjpnugdgjqfwwtfhvcs.supabase.co/functions/v1/trend-generate";          // prompt generator endpoint (empty = disabled)
+/* review key travels in the link fragment: #k=... ; never in the URL path */
+const KEY = new URLSearchParams(location.hash.slice(1)).get('k') || '';
+
+const CATS = [
+  ['video','Video'], ['motion','Motion'], ['photography','Photography'],
+  ['art','Art & 3D'], ['product','Product'], ['design','UI/UX'], ['business','Business']
+];
+
+const H = (extra={}) => Object.assign({
+  'apikey': SB_ANON,
+  'Authorization': 'Bearer ' + SB_ANON,
+  'Content-Type': 'application/json'
+}, extra);
+
+function el(tag, cls, txt){ const e=document.createElement(tag); if(cls)e.className=cls; if(txt!=null)e.textContent=txt; return e; }
+function fmtDate(s){ try{ return new Date(s).toLocaleDateString('ar-EG',{day:'numeric',month:'short'}); }catch(e){ return ''; } }
+
+let items = [];
+
+async function load(){
+  const msg = document.getElementById('msg');
+  if(!KEY){ msg.innerHTML = '<span class="err">الرابط ناقص مفتاح المراجعة. افتح الرابط اللي وصلك كامل.</span>'; return; }
+  try{
+    const r = await fetch(SB_URL + '/rest/v1/lookers_trend_candidates?status=eq.pending&select=id,title,summary,source,source_url,platform,found_at,category_slug,prompt_draft,title_ar_draft&order=found_at.desc&limit=300', {headers:H()});
+    if(!r.ok) throw new Error('HTTP ' + r.status);
+    items = await r.json();
+  }catch(e){
+    msg.innerHTML = '<span class="err">مش قادر أجيب القائمة: ' + e.message + '</span>';
+    return;
+  }
+  document.getElementById('count').textContent = items.length + ' ترند مستني';
+  if(items.length){
+    const days = [...new Set(items.map(i=>new Date(i.found_at).toDateString()))].length;
+    document.getElementById('week').textContent = days + ' يوم';
+  }
+  render();
+}
+
+function render(){
+  const list = document.getElementById('list');
+  list.innerHTML = '';
+  if(!items.length){ list.appendChild(el('div','empty','مفيش ترندات مستنية المراجعة دلوقتي.')); return; }
+  items.forEach(it => list.appendChild(card(it)));
+}
+
+function card(it){
+  const row = el('div','row');
+  row.dataset.id = it.id;
+
+  const top = el('div','top');
+  const t = el('div','title', it.title);
+  top.appendChild(t);
+  row.appendChild(top);
+
+  const meta = el('div','meta');
+  meta.appendChild(el('span', null, it.source));
+  if(it.platform) meta.appendChild(el('span', null, it.platform));
+  meta.appendChild(el('span', null, fmtDate(it.found_at)));
+  if(it.source_url){
+    const a = el('a', null, 'المصدر');
+    a.href = it.source_url; a.target = '_blank'; a.rel = 'noopener';
+    meta.appendChild(a);
+  }
+  row.appendChild(meta);
+
+  if(it.summary) row.appendChild(el('p','sum', it.summary));
+
+  const lblCat = el('div','lbl','القسم على الشيلف');
+  row.appendChild(lblCat);
+  const sel = el('select');
+  CATS.forEach(([v,n]) => { const o = el('option',null,n); o.value = v; if(v === (it.category_slug||'video')) o.selected = true; sel.appendChild(o); });
+  row.appendChild(sel);
+
+  const lblT = el('div','lbl','العنوان العربي على الشيلف');
+  row.appendChild(lblT);
+  const taAr = el('input');
+  taAr.type = 'text';
+  taAr.value = it.title_ar_draft || '';
+  taAr.placeholder = 'اضغط "جهّز" - أو اكتبه بنفسك';
+  taAr.style.cssText = 'width:100%;background:var(--card2);color:var(--txt);border:1px solid var(--line);border-radius:10px;padding:10px;font:inherit;font-size:15px;direction:rtl';
+  row.appendChild(taAr);
+
+  const lblP = el('div','lbl','البرومبت اللي هيتنشر (تقدر تعدله)');
+  row.appendChild(lblP);
+  const ta = el('textarea');
+  ta.value = it.prompt_draft || '';
+  ta.placeholder = 'اضغط "جهّز البرومبت" الأول - مفيش قبول من غير برومبت';
+  row.appendChild(ta);
+
+  const btns = el('div','btns');
+  const bGen = el('button','b-gen','جهّز البرومبت');
+  const bOk = el('button','b-ok','قبول');
+  const bNo = el('button','b-no','رفض');
+  bOk.disabled = !ta.value.trim();
+  if(!GEN_URL) bGen.style.display = 'none';
+  btns.append(bGen, bOk, bNo);
+  row.appendChild(btns);
+
+  const note = el('div','note');
+  row.appendChild(note);
+  const bar = el('div','bar'); const fill = el('i'); bar.appendChild(fill); row.appendChild(bar);
+
+  ta.addEventListener('input', () => { bOk.disabled = !ta.value.trim(); });
+
+  bGen.addEventListener('click', async () => {
+    bGen.disabled = true; bOk.disabled = true;
+    note.className = 'note'; note.textContent = 'بكتب البرومبت...';
+    fill.style.width = '35%';
+    try{
+      const g = await generatePrompt(it, sel.value);
+      if(!g || !g.prompt) throw new Error('مفيش رد');
+      ta.value = g.prompt;
+      if(g.title_ar) taAr.value = g.title_ar;
+      fill.style.width = '100%';
+      note.className = 'note ok'; note.textContent = 'اتكتب. اقراه وعدّله لو حابب، وبعدين اقبل.';
+      bOk.disabled = false;
+    }catch(e){
+      fill.style.width = '0';
+      note.className = 'note err';
+      note.textContent = 'مش قادر أولّد البرومبت (' + e.message + '). الترند هيفضل مستني - مفيش قبول من غير برومبت.';
+    }finally{ bGen.disabled = false; }
+  });
+
+  bOk.addEventListener('click', () => decide(it, row, 'accept', ta.value, sel.value, note, bOk, bNo, bGen, taAr.value));
+  bNo.addEventListener('click', () => decide(it, row, 'reject', null, sel.value, note, bOk, bNo, bGen, null));
+
+  return row;
+}
+
+async function generatePrompt(it, cat){
+  if(!GEN_URL) throw new Error('مفيش مولّد برومبت متوصل');
+  const r = await fetch(GEN_URL, {
+    method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({ title: it.title, summary: it.summary || '', source: it.source, category: cat })
+  });
+  if(!r.ok) throw new Error('HTTP ' + r.status);
+  const j = await r.json();
+  if(!j || !j.prompt) throw new Error(j && j.error ? j.error : 'مفيش برومبت');
+  return { prompt: String(j.prompt).trim(), title_ar: (j.title_ar || '').trim() };
+}
+
+async function decide(it, row, action, prompt, cat, note, bOk, bNo, bGen, arTitle){
+  bOk.disabled = true; bNo.disabled = true; bGen.disabled = true;
+  note.className = 'note'; note.textContent = action === 'accept' ? 'بنشر...' : 'بسجّل الرفض...';
+  try{
+    const r = await fetch(SB_URL + '/rest/v1/rpc/trend_decide', {
+      method:'POST',
+      headers:H({'x-review-key': KEY}),
+      body: JSON.stringify({ p_id: it.id, p_action: action, p_prompt: prompt, p_title: it.title, p_title_ar: (arTitle && arTitle.trim()) ? arTitle.trim() : null })
+    });
+    const j = await r.json().catch(()=>({}));
+    if(!r.ok) throw new Error(j.message || ('HTTP ' + r.status));
+    row.classList.add('done');
+    note.className = 'note ok';
+    note.textContent = action === 'accept'
+      ? ('اتقبل. اتحفظ على الشيلف برقم ' + (j.shelf_id || '') + ' - هيظهر بعد ما الصورة تتحط.')
+      : 'اترفض. مش هيرجع تاني.';
+    const left = document.getElementById('count');
+    const n = Math.max(0, parseInt(left.textContent,10) - 1);
+    left.textContent = n + ' ترند مستني';
+  }catch(e){
+    note.className = 'note err';
+    note.textContent = 'مش حصل: ' + e.message;
+    bOk.disabled = !prompt || !prompt.trim(); bNo.disabled = false; bGen.disabled = false;
+  }
+}
+
+load();
+</script>
+</body>
+</html>
